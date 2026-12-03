@@ -17,9 +17,15 @@
 // AniFeed: noticias de anime y calendario de emisión semanal, directo en la
 // Home de Kino. Datos de MyAnimeList (RSS de noticias) y AniList (horarios de
 // emisión, tendencias y próximos estrenos). No necesita tokens ni claves.
+// 0.2.0 «La moderna» (Kino 0.9.94): apiVersion 6 → 8 y «catalogOnly» — el
+// plugin lista y describe, no reproduce: Kino convierte el botón en «Buscar
+// dónde verlo» y busca cada anime en los OTROS plugins de la persona, y su
+// resolve nunca se llama (docs #catalog-only). Nuevo export details(ref)
+// (apiVersion 8): la ficha completa del anime desde AniList, con sinopsis
+// traducida y ids anilist/mal para que Kino la empareje y la enriquezca.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.1.5";
+const VERSION = "0.2.0";
 
 // ---------- utilidades ----------
 
@@ -462,6 +468,42 @@ export async function episodes(ref) {
     };
   }
   return { episodes: [] };
+}
+
+// ---------- Ficha completa (apiVersion 8, Kino 0.9.54+) ----------
+
+// Kino pide details(ref) al abrir la ficha de un ítem movie. Para animes:
+// la ficha completa desde AniList (sinopsis traducida, banner, ids anilist/
+// mal para el emparejamiento de Kino). Para noticias: null (la ficha ya trae
+// el artículo en su overview). Si AniList falla: null, sin romper la ficha.
+const QDETALLE = "id idMal title { romaji english } description(asHtml: false) genres averageScore startDate { year } coverImage { extraLarge } bannerImage";
+
+export async function details(ref) {
+  await null;
+  const r = /^anime:(\d+)$/.exec(String(ref || ""));
+  if (!r) return null;
+  let d;
+  try {
+    d = await anilist(
+      "query ($id: Int) { Media(id: $id, type: ANIME) { " + QDETALLE + " } }",
+      { id: parseInt(r[1], 10) }
+    );
+  } catch (e) { return null; }
+  const m = d && d.Media;
+  if (!m) return null;
+  const titulo = (m.title && (m.title.romaji || m.title.english)) || "";
+  const sinopsis = limpiarHTML(m.description).slice(0, 600);
+  const sinopsisEs = sinopsis ? await traducirSeguro(sinopsis) : "";
+  return {
+    title: titulo || undefined,
+    poster: m.coverImage && m.coverImage.extraLarge ? m.coverImage.extraLarge : undefined,
+    backdrop: m.bannerImage || undefined,
+    overview: sinopsisEs || sinopsis || undefined,
+    ids: { anilist: m.id, mal: m.idMal || undefined },
+    genres: (m.genres || []).slice(0, 5),
+    year: m.startDate && m.startDate.year ? String(m.startDate.year) : undefined,
+    rating: m.averageScore ? Math.round(m.averageScore) / 10 : undefined
+  };
 }
 
 // ---------- Reproducción ----------
