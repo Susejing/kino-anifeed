@@ -23,9 +23,14 @@
 // resolve nunca se llama (docs #catalog-only). Nuevo export details(ref)
 // (apiVersion 8): la ficha completa del anime desde AniList, con sinopsis
 // traducida y ids anilist/mal para que Kino la empareje y la enriquezca.
+// 0.3.0 «LA PUERTA DE NOTICIAS» (apiVersion 20 vía enhancements): abre la
+// puerta de protocolo «noticias» (llamada «list», export proto_noticias_list)
+// para que otros plugins (AniJing) lean las noticias ya traducidas. La puerta
+// sirve una versión ligera (RSS + títulos y resúmenes, SIN artículos
+// completos: la llamada vive bajo un reloj de 10 s) con paquete cacheado 1 h.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 // ---------- utilidades ----------
 
@@ -273,6 +278,62 @@ async function noticias() {
   return items;
 }
 
+// ---------- Puerta de protocolo «noticias» (apiVersion 20, enhancements) ----------
+// Otros plugins (AniJing y hermanos) piden la puerta «noticias», llamada
+// «list». Versión ligera de noticias(): RSS + títulos y resúmenes traducidos,
+// SIN los artículos completos (cada llamada vive bajo un reloj de 10 s y las
+// 12 fichas largas se lo comen). El paquete entero se guarda 1 h para que las
+// llamadas repetidas no toquen la red.
+async function noticiasPuerta() {
+  await null;
+  const cache = kino.storage.get("notpuerta:v1");
+  if (cache) {
+    try {
+      const guardados = JSON.parse(cache);
+      if (guardados && Array.isArray(guardados) && guardados.length) return guardados;
+    } catch (e0) { /* cache ilegible: se re-arma */ }
+  }
+  const xml = await fetchTexto("https://myanimelist.net/rss/news.xml");
+  const brutas = [];
+  const re = /<item>([\s\S]*?)<\/item>/g;
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    const bloque = m[1];
+    const saca = (tag) => {
+      const r = bloque.match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">"));
+      return r ? r[1].trim() : "";
+    };
+    const titulo = limpiarHTML(saca("title"));
+    if (!titulo) continue;
+    const desc = limpiarHTML(saca("description"));
+    const link = saca("link") || saca("guid");
+    let thumb = (bloque.match(/<media:thumbnail>([^<]+)<\/media:thumbnail>/) || [])[1] || "";
+    if (!thumb) thumb = (bloque.match(/<media:thumbnail[^>]*url="([^"]+)"/) || [])[1] || "";
+    brutas.push({ titulo: titulo, desc: desc, link: link, thumb: thumb, fecha: saca("pubDate") });
+  }
+  // Solo los 20 primeros, y en paralelo: la traducción ya trae su propia
+  // caché eterna, así que la primera llamada es la cara y las demás caen.
+  await Promise.all(brutas.slice(0, 20).map(async (b) => {
+    b.tituloEs = await traducirSeguro(b.titulo);
+    b.descEs = b.desc ? await traducirSeguro(b.desc.slice(0, 300)) : "";
+  }));
+  const items = brutas.slice(0, 20).map((b) => ({
+    title: b.tituloEs,
+    texto: b.descEs || b.desc || "",
+    enlace: b.link,
+    imagen: b.thumb.indexOf("https://") === 0 ? b.thumb : undefined,
+    fecha: haceCuanto(b.fecha)
+  }));
+  try { kino.storage.set("notpuerta:v1", JSON.stringify(items), 3600000); } catch (e2) { /* cache llena */ }
+  return items;
+}
+
+// La puerta no recibe argumentos: el manifiesto declara «list» sin «in».
+export async function proto_noticias_list(arg) {
+  await null;
+  return await noticiasPuerta();
+}
+
 // Descarga la página de la noticia y devuelve el artículo completo traducido.
 // Vacío si algo falla (la ficha usa entonces el resumen del RSS).
 async function articuloCompleto(nid) {
@@ -514,4 +575,5 @@ export async function resolve(ref) {
   await null;
   throw kino.error("not_found", "sin video", { userMessage: "Esta ficha es informativa, no tiene video." });
 }
+
 

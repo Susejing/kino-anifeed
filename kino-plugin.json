@@ -1,16 +1,37 @@
 {
   "id": "anifeed",
   "name": "AniFeed — Noticias y Calendario",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "apiVersion": 8,
   "entry": "plugin.js",
   "icon": "icon.png",
   "color": "#EC4899",
-  "description": "Horarios de emisión de tu anime por día, noticias traducidas, tendencias y próximos estrenos. Sus fichas no reproducen: Kino busca cada título en tus otros plugins («Buscar dónde verlo»).",
+  "description": "Horarios de emisión de tu anime por día, noticias traducidas, tendencias y próximos estrenos. Sus fichas no reproducen: Kino busca cada título en tus otros plugins («Buscar dónde verlo»). Desde la 0.3.0 abre la puerta de protocolo «noticias» para que otros plugins lean las noticias.",
   "catalogOnly": true,
   "hosts": ["graphql.anilist.co", "myanimelist.net", "translate.googleapis.com"],
   "capabilities": ["resolve", "search", "home", "browse", "episodes"],
   "categories": ["anime"],
+  "enhancements": {
+    "20": {
+      "provides": {
+        "noticias": {
+          "summary": "Noticias de anime de MyAnimeList, en español",
+          "types": {
+            "Noticia": {
+              "title": "string",
+              "texto": "string",
+              "enlace": "string?",
+              "imagen": "string?",
+              "fecha": "string?"
+            }
+          },
+          "calls": {
+            "list": { "out": "Noticia[]" }
+          }
+        }
+      }
+    }
+  },
   "settings": [
     { "key": "utcOffset", "label": "Zona horaria (UTC)", "type": "text", "hint": "Colombia: -5 · México: -6 · Argentina: -3 · España: 1" }
   ]
