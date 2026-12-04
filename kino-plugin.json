@@ -1,16 +1,28 @@
 {
   "id": "anifeed",
   "name": "AniFeed — Noticias y Calendario",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "apiVersion": 8,
   "entry": "plugin.js",
   "icon": "icon.png",
   "color": "#EC4899",
-  "description": "Horarios de emisión de tu anime por día, noticias traducidas, tendencias y próximos estrenos. Sus fichas no reproducen: Kino busca cada título en tus otros plugins («Buscar dónde verlo»). Desde la 0.3.0 abre la puerta de protocolo «noticias» para que otros plugins lean las noticias.",
+  "description": "Horarios de emisión de tu anime por día, noticias traducidas, tendencias y próximos estrenos. Sus fichas no reproducen: Kino busca cada título en tus otros plugins («Buscar dónde verlo»). Desde la 0.3.0 abre las puertas de protocolo «noticias» y «emision» para que otros plugins lean sus datos.",
   "catalogOnly": true,
-  "hosts": ["graphql.anilist.co", "myanimelist.net", "translate.googleapis.com"],
-  "capabilities": ["resolve", "search", "home", "browse", "episodes"],
-  "categories": ["anime"],
+  "hosts": [
+    "graphql.anilist.co",
+    "myanimelist.net",
+    "translate.googleapis.com"
+  ],
+  "capabilities": [
+    "resolve",
+    "search",
+    "home",
+    "browse",
+    "episodes"
+  ],
+  "categories": [
+    "anime"
+  ],
   "enhancements": {
     "20": {
       "provides": {
@@ -26,13 +38,39 @@
             }
           },
           "calls": {
-            "list": { "out": "Noticia[]" }
+            "list": {
+              "out": "Noticia[]"
+            }
+          }
+        },
+        "emision": {
+          "summary": "Calendario de emisión de AniList por día local",
+          "types": {
+            "Emision": {
+              "title": "string",
+              "hora": "string",
+              "episodio": "string?",
+              "imagen": "string?"
+            }
+          },
+          "calls": {
+            "dia": {
+              "in": {
+                "dia": "number"
+              },
+              "out": "Emision[]"
+            }
           }
         }
       }
     }
   },
   "settings": [
-    { "key": "utcOffset", "label": "Zona horaria (UTC)", "type": "text", "hint": "Colombia: -5 · México: -6 · Argentina: -3 · España: 1" }
+    {
+      "key": "utcOffset",
+      "label": "Zona horaria (UTC)",
+      "type": "text",
+      "hint": "Colombia: -5 · México: -6 · Argentina: -3 · España: 1"
+    }
   ]
 }

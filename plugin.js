@@ -28,9 +28,12 @@
 // para que otros plugins (AniJing) lean las noticias ya traducidas. La puerta
 // sirve una versión ligera (RSS + títulos y resúmenes, SIN artículos
 // completos: la llamada vive bajo un reloj de 10 s) con paquete cacheado 1 h.
+// 0.4.0 «LA PUERTA DE EMISIÓN»: segunda puerta «emision» (llamada «dia»,
+// export proto_emision_dia): el calendario de AniList de UN día local
+// (título, hora local, episodio y portada), cacheado 30 min por día.
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 // ---------- utilidades ----------
 
@@ -334,6 +337,40 @@ export async function proto_noticias_list(arg) {
   return await noticiasPuerta();
 }
 
+// ---------- Puerta de protocolo «emision» (apiVersion 20, enhancements) ----------
+// El calendario de AniList de UN día local: qué se emite y a qué hora.
+// Sin traducción (los títulos van en romaji, como en AniList) para quedar
+// muy por debajo del reloj de 10 s; cada día viaja cacheado 30 min.
+export async function proto_emision_dia(arg) {
+  await null;
+  const a = arg || {};
+  let dia = Number(a.dia);
+  if (!isFinite(dia)) dia = 0;
+  dia = Math.max(0, Math.min(6, Math.floor(dia)));
+  const clave = "empuerta:v1:" + dia;
+  const cache = kino.storage.get(clave);
+  if (cache) {
+    try {
+      const guardados = JSON.parse(cache);
+      if (guardados && Array.isArray(guardados)) return guardados;
+    } catch (e0) { /* cache ilegible: se re-arma */ }
+  }
+  const desde = inicioDia(dia);
+  const crudos = await emisiones(desde, desde + 86399);
+  const items = [];
+  for (const e of crudos.slice(0, 24)) {
+    const m = e.media || {};
+    items.push({
+      title: (m.title && (m.title.romaji || m.title.english)) || "Sin título",
+      hora: horaLocal(e.airingAt),
+      episodio: e.episode ? "Ep " + e.episode : "",
+      imagen: m.coverImage && m.coverImage.extraLarge ? m.coverImage.extraLarge : undefined
+    });
+  }
+  try { kino.storage.set(clave, JSON.stringify(items), 1800000); } catch (e2) { /* cache llena */ }
+  return items;
+}
+
 // Descarga la página de la noticia y devuelve el artículo completo traducido.
 // Vacío si algo falla (la ficha usa entonces el resumen del RSS).
 async function articuloCompleto(nid) {
@@ -575,5 +612,4 @@ export async function resolve(ref) {
   await null;
   throw kino.error("not_found", "sin video", { userMessage: "Esta ficha es informativa, no tiene video." });
 }
-
 
