@@ -427,58 +427,97 @@ export async function categories() {
 
 // ---------- Home ----------
 
-export async function home() {
+export /* v0.5.0 «LAS CUATRO A LA VEZ»: las 4 secciones del Inicio corrían EN
+   * SERIE (emisiones → noticias → tendencias → próximos): la SUMA de los
+   * 4 viajes de red pasaba del reloj de Kino (1.1k TIMEOUT de home en 7
+   * días según el Monitor). Ahora corren EN PARALELO con campana de 8 s
+   * (el mismo truco probado de AniJing): la sección que no llega a tiempo
+   * se cae del Inicio y Kino recibe lo que haya. Además cada ítem se
+   * mapea con chaleco salvavidas: uno malo ya no tumba su fila entera
+   * (43 RUNTIME de home en el Monitor). */
+function campanaAnifeed(ms) {
+  if (!(typeof kino !== "undefined" && kino && typeof kino.sleep === "function")) return null;
+  return (async () => {
+    const tic = 2000;
+    for (let t = 0; t < ms; t += tic) { await kino.sleep(tic); }
+  })();
+}
+
+async function mapeaSalvo(lista, fn) {
+  const rtas = await Promise.all((lista || []).map(async (x) => {
+    try { return await fn(x); } catch (e) { kino.log("item falló, se omite:", (e && e.message) || e); return null; }
+  }));
+  return rtas.filter(Boolean);
+}
+
+async function home() {
   await null;
-  const filas = [];
-  try {
-    const hoy = await emisiones(inicioDia(0), inicioDia(1) - 1);
-    if (hoy.length) {
-      filas.push({
+  const campana = campanaAnifeed(8000);
+  const conCampana = (promesa) => campana ? Promise.race([promesa, campana.then(() => null)]) : promesa;
+
+  const seccionEmisiones = (async () => {
+    try {
+      const hoy = await emisiones(inicioDia(0), inicioDia(1) - 1);
+      if (!hoy.length) return null;
+      return {
         id: "hoy",
         title: "Hoy en emisión",
         genre: "anime",
-        items: (await Promise.all(hoy.map(itemEmision))).slice(0, 30),
+        items: (await mapeaSalvo(hoy, itemEmision)).slice(0, 30),
         ref: "emision:hoy"
-      });
-    }
-  } catch (e) { kino.log("home: emisiones falló:", e.code || e.message); }
-  try {
-    const n = await noticias();
-    if (n.length) {
-      filas.push({
+      };
+    } catch (e) { kino.log("home: emisiones falló:", e.code || e.message); return null; }
+  })();
+
+  const seccionNoticias = (async () => {
+    try {
+      const n = await noticias();
+      if (!n.length) return null;
+      return {
         id: "noticias",
         title: "Noticias de anime",
         genre: "noticias",
         items: n.slice(0, 15),
         ref: "noticias"
-      });
-    }
-  } catch (e) { kino.log("home: noticias falló:", e.code || e.message); }
-  try {
-    const t = await listaAnime("sort: TRENDING_DESC", 1);
-    if (t.length) {
-      filas.push({
+      };
+    } catch (e) { kino.log("home: noticias falló:", e.code || e.message); return null; }
+  })();
+
+  const seccionTendencias = (async () => {
+    try {
+      const t = await listaAnime("sort: TRENDING_DESC", 1);
+      if (!t.length) return null;
+      return {
         id: "tendencias",
         title: "En tendencia",
         genre: "anime",
-        items: (await Promise.all(t.map(itemAnime))).slice(0, 20),
+        items: (await mapeaSalvo(t, itemAnime)).slice(0, 20),
         ref: "tendencias"
-      });
-    }
-  } catch (e) { kino.log("home: tendencias falló:", e.code || e.message); }
-  try {
-    const p = await listaAnime("status: NOT_YET_RELEASED, sort: POPULARITY_DESC", 1);
-    if (p.length) {
-      filas.push({
+      };
+    } catch (e) { kino.log("home: tendencias falló:", e.code || e.message); return null; }
+  })();
+
+  const seccionProximos = (async () => {
+    try {
+      const p2 = await listaAnime("status: NOT_YET_RELEASED, sort: POPULARITY_DESC", 1);
+      if (!p2.length) return null;
+      return {
         id: "proximos",
         title: "Próximos estrenos",
         genre: "anime",
-        items: (await Promise.all(p.map(itemAnime))).slice(0, 20),
+        items: (await mapeaSalvo(p2, itemAnime)).slice(0, 20),
         ref: "proximos"
-      });
-    }
-  } catch (e) { kino.log("home: próximos falló:", e.code || e.message); }
-  return filas;
+      };
+    } catch (e) { kino.log("home: próximos falló:", e.code || e.message); return null; }
+  })();
+
+  const [a, b, c, d] = await Promise.all([
+    conCampana(seccionEmisiones),
+    conCampana(seccionNoticias),
+    conCampana(seccionTendencias),
+    conCampana(seccionProximos),
+  ]);
+  return [a, b, c, d].filter(Boolean);
 }
 
 // ---------- Ver más ----------
