@@ -450,7 +450,7 @@ async function mapeaSalvo(lista, fn) {
   return rtas.filter(Boolean);
 }
 
-async function home() {
+export async function home() {
   await null;
   const campana = campanaAnifeed(8000);
   const conCampana = (promesa) => campana ? Promise.race([promesa, campana.then(() => null)]) : promesa;
