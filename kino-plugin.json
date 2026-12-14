@@ -1,7 +1,7 @@
 {
   "id": "anifeed",
   "name": "AniFeed — Noticias y Calendario",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "apiVersion": 8,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -72,5 +72,9 @@
       "type": "text",
       "hint": "Colombia: -5 · México: -6 · Argentina: -3 · España: 1"
     }
-  ]
+  ],
+  "signature": {
+    "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
+    "value": "fa6728423568fb7548b255335c6f669e3fa0075ba91b6beaea3f30b88d86fe4e9fcb5a92ee11677939f539e10ce5e5db5fe1bba3b2d0389b93ffd1ac19f43402"
+  }
 }

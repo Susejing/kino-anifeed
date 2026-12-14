@@ -1,4 +1,3 @@
-// AniFeed — noticias de anime y calendario de emisión para Kino · github.com/Susejing/kino-anifeed
 // Copyright (C) 2026 Susejing
 //
 // This program is free software: you can redistribute it and/or modify
