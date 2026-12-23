@@ -30,9 +30,24 @@
 // 0.4.0 «LA PUERTA DE EMISIÓN»: segunda puerta «emision» (llamada «dia»,
 // export proto_emision_dia): el calendario de AniList de UN día local
 // (título, hora local, episodio y portada), cacheado 30 min por día.
+// 0.5.3 «LA DESPENSA DEL HOME» (Monitor 22-dic: TIMEOUT home 1.2k, 365 de
+// 456 usuarios): (1) el rótulo interno decía «0.4.0» mientras el manifiesto
+// ya iba en 0.5.2 (los bumps de firma no lo movieron) — realineado;
+// (2) DESPENSA de home: el ensamblado se guarda con fecha dentro (fresca =
+// menos de 5 min) y las aperturas repetidas se sirven AL INSTANTE, sin tocar
+// la red; si las 4 secciones fallan, se sirve la despensa VIEJA (el
+// blindaje de la casa de AniJing 0.9.31); (3) noticias(limite, conCompleto):
+// el home solo traduce las 15 que muestra y YA NO baja los 12 artículos
+// completos (cada uno son ~6 fetches de traducción por trozos: la ráfaga
+// fría del home bajaba de ~120 fetches por apertura, el doble del tope de
+// 60 de la llamada, a ~35); el resumen traducido basta en la fila y el
+// artículo entero llega al abrir la noticia (episodes, bajo demanda);
+// browse «noticias» y la puerta de protocolo quedan intactas;
+// (4) el overview de noticias del home se recorta a 600 chars (el artículo
+// entero sigue llegando al abrir la noticia: episodes lo trae bajo demanda).
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.3";
 
 // ---------- utilidades ----------
 
@@ -225,7 +240,13 @@ function haceCuanto(fechaRSS) {
   return "hace " + Math.floor(h / 24) + " d";
 }
 
-async function noticias() {
+// 0.5.3: limite opcional y conCompleto opcional. Con limite N solo se
+// traducen las primeras N de la lista (el home muestra 15). Con
+// conCompleto === false, ni un artículo completo: el home sirve el resumen
+// traducido y el artículo entero llega al abrir la noticia (episodes lo
+// trae bajo demanda) — la ráfaga fría del home baja de ~120 fetches a ~35.
+// Sin argumentos, todo como siempre (browse «noticias» y la puerta).
+async function noticias(limite, conCompleto) {
   await null;
   const xml = await fetchTexto("https://myanimelist.net/rss/news.xml");
   const brutas = [];
@@ -247,19 +268,23 @@ async function noticias() {
     brutas.push({ titulo: titulo, desc: desc, guid: guid, link: link, thumb: thumb, fecha: saca("pubDate") });
   }
   // Título y resumen traducidos en paralelo (la caché evita repetir).
-  await Promise.all(brutas.map(async (b) => {
+  const activas = (limite && brutas.length > limite) ? brutas.slice(0, limite) : brutas;
+  await Promise.all(activas.map(async (b) => {
     b.tituloEs = await traducirSeguro(b.titulo);
     b.descEs = b.desc ? await traducirSeguro(b.desc.slice(0, 450)) : "";
   }));
   // Las 12 más recientes se enriquecen con el artículo completo traducido:
   // es lo que llena la ficha. El resto muestra su resumen. Con caché, esto
-  // solo es pesado la primera vez.
-  await Promise.all(brutas.slice(0, 12).map(async (b) => {
-    b.completo = await articuloCompleto(b.guid.replace(/\D+/g, ""));
-  }));
+  // solo es pesado la primera vez. El home pide conCompleto:false (basta el
+  // resumen; el artículo llega al abrir la noticia).
+  if (conCompleto !== false) {
+    await Promise.all(activas.slice(0, 12).map(async (b) => {
+      b.completo = await articuloCompleto(b.guid.replace(/\D+/g, ""));
+    }));
+  }
   const items = [];
-  for (let i = 0; i < brutas.length; i++) {
-    const b = brutas[i];
+  for (let i = 0; i < activas.length; i++) {
+    const b = activas[i];
     const traducida = b.tituloEs !== b.titulo || !!b.completo;
     const nid = b.guid.replace(/\D+/g, "") || String(i);
     // El resumen ya traducido se guarda para el respaldo del artículo completo.
@@ -449,8 +474,46 @@ async function mapeaSalvo(lista, fn) {
   return rtas.filter(Boolean);
 }
 
+// ---------- Despensa del home (0.5.3) ----------
+// El ensamblado se guarda con la fecha DENTRO y TTL largo: «fresca» es de
+// menos de 5 min. Una apertura repetida se sirve al instante (0 fetches);
+// si la red falla en las 4 secciones, la copia vieja se sirve igual
+// (blindaje). Guard de 48000 chars: si no cabe, no se guarda y no pasa nada.
+const HOME_KEY = "anifeed:home:v1";
+const HOME_TTL = 300000;
+const HOME_MAX = 48000;
+
+function homeDe() {
+  try {
+    const cruda = kino.storage.get(HOME_KEY);
+    if (!cruda) return null;
+    const rec = JSON.parse(cruda);
+    if (!rec || !Array.isArray(rec.filas)) return null;
+    return rec;
+  } catch (e) { return null; }
+}
+
+function homeGuarda(filas) {
+  try {
+    const json = JSON.stringify({ t: Date.now(), filas: filas });
+    if (json.length > HOME_MAX) { kino.log("home: despensa grande, no se guarda"); return; }
+    kino.storage.set(HOME_KEY, json, 2000000000);
+  } catch (e) { /* despensa llena */ }
+}
+
+// El overview de las noticias DEL HOME viaja recortado: el artículo entero
+// llega al abrir la noticia (episodes lo trae bajo demanda). browse sirve
+// el overview completo, como siempre.
+function noticiaLigera(it) {
+  if (!it || !it.overview) return it;
+  return Object.assign({}, it, { overview: String(it.overview).slice(0, 600) });
+}
+
 export async function home() {
   await null;
+  const recuerdo = homeDe();
+  if (recuerdo && Date.now() - recuerdo.t < HOME_TTL) return recuerdo.filas;
+
   const campana = campanaAnifeed(8000);
   const conCampana = (promesa) => campana ? Promise.race([promesa, campana.then(() => null)]) : promesa;
 
@@ -470,13 +533,13 @@ export async function home() {
 
   const seccionNoticias = (async () => {
     try {
-      const n = await noticias();
+      const n = await noticias(15, false);
       if (!n.length) return null;
       return {
         id: "noticias",
         title: "Noticias de anime",
         genre: "noticias",
-        items: n.slice(0, 15),
+        items: n.slice(0, 15).map(noticiaLigera),
         ref: "noticias"
       };
     } catch (e) { kino.log("home: noticias falló:", e.code || e.message); return null; }
@@ -516,7 +579,16 @@ export async function home() {
     conCampana(seccionTendencias),
     conCampana(seccionProximos),
   ]);
-  return [a, b, c, d].filter(Boolean);
+  const filas = [a, b, c, d].filter(Boolean);
+  if (filas.length) {
+    homeGuarda(filas);
+    return filas;
+  }
+  if (recuerdo) {
+    kino.log("home: la red falló, se sirve la despensa vieja");
+    return recuerdo.filas;
+  }
+  return [];
 }
 
 // ---------- Ver más ----------
