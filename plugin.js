@@ -47,7 +47,18 @@
 // entero sigue llegando al abrir la noticia: episodes lo trae bajo demanda).
 /// <reference path="./kino.d.ts" />
 
-const VERSION = "0.5.3";
+// 0.5.4 «EL RELOJ DE VERDAD» (Monitor 29-dic: TIMEOUT home 908/320 usuarios,
+// RUNTIME 30, LOAD 4): (1) TTL DE VERDAD en las puertas — kino.storage.set
+// SÍ acepta ttlMs pero SOLO como objeto { ttlMs }: antes viajaba un
+// NÚMERO y el set TRONABA en silencio: la puerta jamás guardaba nada.
+// congelado; ahora la hora viaja dentro del registro y caduca (noticias
+// 60 min, emisión 30 min); (2) fetch con timeoutMs propio de 10 s (un
+// AniList colgado ya no se come el reloj de la llamada); (3) HOME_TTL
+// 5→15 min (cuatro viajes a AniList/MAL cada 5 min multiplicaban los
+// TIMEOUT); (4) search con campana de 8 s y [] honesto (la búsqueda
+// global de Kino le da 15 s); (5) el artículo del episodes se traduce
+// hasta 6000 chars (el resto del texto queda sin traducir, no colgado).
+const VERSION = "0.5.4";
 
 // ---------- utilidades ----------
 
@@ -57,14 +68,18 @@ const VERSION = "0.5.3";
 
 async function fetchTexto(url) {
   await null;
-  const r = await kino.fetch(url);
+  /* 0.5.4 — timeout propio (10 s): antes el fetch heredaba el tope
+   * largo de Kino y una fuente colgada se comía el reloj de la
+   * llamada entera (908 TIMEOUT de home en el Monitor). */
+  const r = await kino.fetch(url, { timeoutMs: 10000 });
   if (!r.ok) throw new Error("http " + r.status);
   return r.text();
 }
 
 async function fetchJson(url, options) {
   await null;
-  const r = await kino.fetch(url, options);
+  const o = options || {};
+  const r = await kino.fetch(url, Object.assign({ timeoutMs: 10000 }, o));
   if (!r.ok) throw new Error("http " + r.status);
   return r.json();
 }
@@ -203,7 +218,7 @@ async function traducir(texto) {
     if (partes[i] && partes[i][0]) salida += partes[i][0];
   }
   if (!salida) throw new Error("sin traducción");
-  try { kino.storage.set(clave, salida, 2000000000); } catch (e2) { /* cache lleno */ }
+  try { kino.storage.set(clave, salida, { ttlMs: 2592000000 }); } catch (e2) { /* cache lleno */ }
   return salida;
 }
 
@@ -288,7 +303,7 @@ async function noticias(limite, conCompleto) {
     const traducida = b.tituloEs !== b.titulo || !!b.completo;
     const nid = b.guid.replace(/\D+/g, "") || String(i);
     // El resumen ya traducido se guarda para el respaldo del artículo completo.
-    try { kino.storage.set("notresumen-es:" + nid, b.descEs || b.desc || "", 172800000); } catch (e2) { /* cache llena */ }
+    try { kino.storage.set("notresumen-es:" + nid, b.descEs || b.desc || "", { ttlMs: 172800000 }); } catch (e2) { /* cache llena */ }
     const cuerpo = b.completo || b.descEs || "";
     items.push({
       id: "not-" + nid,
@@ -313,11 +328,16 @@ async function noticias(limite, conCompleto) {
 // llamadas repetidas no toquen la red.
 async function noticiasPuerta() {
   await null;
+  /* 0.5.4 — TTL DE VERDAD: kino.storage.set acepta ttlMs SOLO como
+   * objeto { ttlMs }; antes viajaba un NÚMERO y el set tronaba en
+   * silencio: la puerta jamás guardaba nada. La hora ahora viaja
+   * dentro del registro y caduca a la hora. */
   const cache = kino.storage.get("notpuerta:v1");
   if (cache) {
     try {
       const guardados = JSON.parse(cache);
-      if (guardados && Array.isArray(guardados) && guardados.length) return guardados;
+      if (guardados && Array.isArray(guardados.items) && guardados.t &&
+          Date.now() - guardados.t < 3600000) return guardados.items;
     } catch (e0) { /* cache ilegible: se re-arma */ }
   }
   const xml = await fetchTexto("https://myanimelist.net/rss/news.xml");
@@ -351,7 +371,7 @@ async function noticiasPuerta() {
     imagen: b.thumb.indexOf("https://") === 0 ? b.thumb : undefined,
     fecha: haceCuanto(b.fecha)
   }));
-  try { kino.storage.set("notpuerta:v1", JSON.stringify(items), 3600000); } catch (e2) { /* cache llena */ }
+  try { kino.storage.set("notpuerta:v1", JSON.stringify({ t: Date.now(), items: items })); } catch (e2) { /* cache llena */ }
   return items;
 }
 
@@ -376,7 +396,8 @@ export async function proto_emision_dia(arg) {
   if (cache) {
     try {
       const guardados = JSON.parse(cache);
-      if (guardados && Array.isArray(guardados)) return guardados;
+      if (guardados && Array.isArray(guardados.items) && guardados.t &&
+          Date.now() - guardados.t < 1800000) return guardados.items;
     } catch (e0) { /* cache ilegible: se re-arma */ }
   }
   const desde = inicioDia(dia);
@@ -391,7 +412,7 @@ export async function proto_emision_dia(arg) {
       imagen: m.coverImage && m.coverImage.extraLarge ? m.coverImage.extraLarge : undefined
     });
   }
-  try { kino.storage.set(clave, JSON.stringify(items), 1800000); } catch (e2) { /* cache llena */ }
+  try { kino.storage.set(clave, JSON.stringify({ t: Date.now(), items: items })); } catch (e2) { /* cache llena */ }
   return items;
 }
 
@@ -407,7 +428,7 @@ async function articuloCompleto(nid) {
     const cuerpo = extraerArticulo(html);
     if (cuerpo.length >= 300) {
       const trad = await traducirLargo(cuerpo);
-      try { kino.storage.set("notart-es:" + nid, trad, 172800000); } catch (e2) { /* cache llena */ }
+      try { kino.storage.set("notart-es:" + nid, trad, { ttlMs: 172800000 }); } catch (e2) { /* cache llena */ }
       return trad;
     }
   } catch (e) {
@@ -480,7 +501,9 @@ async function mapeaSalvo(lista, fn) {
 // si la red falla en las 4 secciones, la copia vieja se sirve igual
 // (blindaje). Guard de 48000 chars: si no cabe, no se guarda y no pasa nada.
 const HOME_KEY = "anifeed:home:v1";
-const HOME_TTL = 300000;
+/* 0.5.4 — 15 min (antes 5): el home en frío son 4 viajes a AniList y
+ * MyAnimeList; pedirlos cada 5 min multiplica los TIMEOUT. */
+const HOME_TTL = 900000;
 const HOME_MAX = 48000;
 
 function homeDe() {
@@ -497,7 +520,7 @@ function homeGuarda(filas) {
   try {
     const json = JSON.stringify({ t: Date.now(), filas: filas });
     if (json.length > HOME_MAX) { kino.log("home: despensa grande, no se guarda"); return; }
-    kino.storage.set(HOME_KEY, json, 2000000000);
+    kino.storage.set(HOME_KEY, json, { ttlMs: 2592000000 });
   } catch (e) { /* despensa llena */ }
 }
 
@@ -630,11 +653,23 @@ export async function browse(ref, cursor) {
 
 export async function search(query) {
   await null;
-  const d = await anilist(
-    "query ($s: String) { Page(perPage: 20) { media(search: $s, type: ANIME, isAdult: false) { " + QMEDIA + " } } }",
-    { s: query.q }
-  );
-  return await Promise.all(((d.Page && d.Page.media) || []).map(itemAnime));
+  /* 0.5.4 — campana de 8 s y error honesto: la búsqueda global de Kino
+   * le da 15 s a esta llamada; un AniList colgado la reventaba. */
+  try {
+    const cam = campanaAnifeed(8000);
+    const d = await Promise.race([
+      anilist(
+        "query ($s: String) { Page(perPage: 20) { media(search: $s, type: ANIME, isAdult: false) { " + QMEDIA + " } } }",
+        { s: query.q }
+      ),
+      cam ? cam.then(() => null) : Promise.resolve(null)
+    ]);
+    if (!d) return [];
+    return await Promise.all(((d.Page && d.Page.media) || []).map(itemAnime));
+  } catch (e) {
+    kino.log("search falló:", (e && (e.code || e.message)) || e);
+    return [];
+  }
 }
 
 // ---------- Episodios: la noticia completa ----------
@@ -662,8 +697,8 @@ export async function episodes(ref) {
         cuerpo = kino.storage.get("notresumen-es:" + nid) || "No se pudo cargar la noticia.";
         espanol = true;
       }
-      texto = espanol ? cuerpo : await traducirLargo(cuerpo);
-      try { kino.storage.set("notart-es:" + nid, texto, 172800000); } catch (e2) { /* cache llena */ }
+      texto = espanol ? cuerpo : await traducirLargo(cuerpo.slice(0, 6000));
+      try { kino.storage.set("notart-es:" + nid, texto, { ttlMs: 172800000 }); } catch (e2) { /* cache llena */ }
     }
     return {
       episodes: [{

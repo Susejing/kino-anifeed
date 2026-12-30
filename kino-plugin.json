@@ -1,7 +1,7 @@
 {
   "id": "anifeed",
   "name": "AniFeed — Noticias y Calendario",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "apiVersion": 8,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -75,6 +75,6 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "ef6922e30ddef83497b7dc837ab3517cc0b38254756863c4d09d57bc791d365c5ea52c29e9ece96ee71a301fb521cb56b238cc883023bd03807a1e4eb4c8d701"
+    "value": "f318c8ad5beee84ab6ec50416decac7c59dee628b28cd7379f0512871973576c36a3aa48b8c5e9b264b28315f59915af9b437b66e12dc1c35a55038e6ca4a401"
   }
 }
